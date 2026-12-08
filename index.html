@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pozycje pojazdów w Gdyni</title>
+  <style>
+    :root { font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #15233b; background: #f5f7fa; }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 32px 16px; }
+    main { max-width: 920px; margin: 0 auto; }
+    h1 { margin: 0 0 8px; font-size: clamp(1.7rem, 4vw, 2.5rem); }
+    .lead { margin: 0 0 24px; color: #526077; }
+    .panel { background: #fff; border: 1px solid #dce3ec; border-radius: 14px; padding: 18px; box-shadow: 0 8px 30px rgba(18,38,63,.06); }
+    .controls { display: grid; grid-template-columns: 1fr auto; gap: 12px; margin-bottom: 16px; }
+    select, button { min-height: 44px; border: 1px solid #bdc9d8; border-radius: 9px; padding: 0 12px; font: inherit; background: #fff; }
+    button { cursor: pointer; font-weight: 650; }
+    button:hover { background: #f1f5f9; }
+    .viewer { aspect-ratio: 16 / 9; display: grid; place-items: center; overflow: hidden; border-radius: 10px; background: #e9eef4; }
+    .meta { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 16px; }
+    .meta div { padding: 12px; border-radius: 9px; background: #f5f7fa; min-width: 0; }
+    .meta strong { display: block; font-size: .78rem; color: #6b778c; margin-bottom: 4px; }
+    .meta span { overflow-wrap: anywhere; }
+    .links { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 16px; }
+    a { color: #0759b8; }
+    .progress { height: 4px; margin-top: 18px; background: #e5eaf0; overflow: hidden; border-radius: 99px; }
+    .progress > div { height: 100%; width: 0; background: #ff8a00; }
+    .note { margin-top: 12px; color: #6b778c; font-size: .9rem; }
+    @media (max-width: 650px) { .controls { grid-template-columns: 1fr; } .meta { grid-template-columns: 1fr; } }
+    .controls { grid-template-columns: minmax(0, 1fr) auto auto; align-items: end; }
+    label { display: grid; gap: 5px; font-size: .9rem; }
+    select { width: 100%; }
+    iframe { width: 100%; height: 100%; border: 0; }
+    [hidden] { display: none !important; }
+    @media (max-width: 650px) { .controls { grid-template-columns: 1fr; } .viewer { aspect-ratio: 1.3; } }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Pozycje pojazdów w Gdyni</h1>
+  <p class="lead">Wybierz pojazd komunikacji miejskiej, aby zobaczyć jego ostatnią zgłoszoną pozycję.</p>
+  <section class="panel">
+    <div class="controls">
+      <label>Pojazd<select id="vehicle" disabled><option value="">Ładowanie listy…</option></select></label>
+      <label>Odświeżanie<select id="interval">
+        <option value="0">Tylko ręcznie</option><option value="15">Co 15 sekund</option>
+        <option value="30" selected>Co 30 sekund</option><option value="60">Co minutę</option>
+        <option value="300">Co 5 minut</option>
+      </select></label>
+      <button id="refresh" type="button">Odśwież teraz</button>
+    </div>
+    <div class="viewer">
+      <span id="placeholder">Pobieranie pozycji…</span>
+      <iframe id="map" title="Pozycja wybranego pojazdu na mapie OpenStreetMap" hidden></iframe>
+    </div>
+    <div class="meta">
+      <div><strong>Identyfikator trasy</strong><span id="route">–</span></div>
+      <div><strong>Współrzędne GPS</strong><span id="coords">–</span></div>
+      <div><strong>Czas pomiaru w Gdyni</strong><span id="time">–</span></div>
+    </div>
+    <div class="links">
+      <a id="location" target="_blank" rel="noopener" hidden>Otwórz w OpenStreetMap</a>
+      <a href="https://api.zdiz.gdynia.pl/pt/gdynia-vehiclePositions" target="_blank" rel="noopener">Otwórz dane źródłowe</a>
+    </div>
+    <div class="progress" aria-hidden="true"><div id="bar"></div></div>
+    <p class="note" role="status" id="status">Pobieranie danych z ZDiZ…</p>
+  </section>
+</main>
+<script>
+  const byId = id => document.getElementById(id);
+  const select = byId('vehicle');
+  const interval = byId('interval');
+  const refresh = byId('refresh');
+  const map = byId('map');
+  const locationLink = byId('location');
+  const clock = new Intl.DateTimeFormat('pl-PL', {
+    dateStyle: 'short', timeStyle: 'medium', timeZone: 'Europe/Warsaw'
+  });
+  let vehicles = new Map();
+  let timer;
+
+  function showPosition() {
+    const vehicle = vehicles.get(select.value);
+    const lat = vehicle?.position?.latitude;
+    const lon = vehicle?.position?.longitude;
+    const valid = Number.isFinite(lat) && Math.abs(lat) <= 90 &&
+                  Number.isFinite(lon) && Math.abs(lon) <= 180;
+    byId('route').textContent = vehicle?.trip?.route_id ?? '–';
+    const date = new Date(Number(vehicle?.timestamp) * 1000);
+    byId('time').textContent = vehicle?.timestamp && Number.isFinite(date.getTime()) ? clock.format(date) : '–';
+    byId('coords').textContent = valid ? lat.toFixed(5) + ', ' + lon.toFixed(5) : '–';
+    map.hidden = locationLink.hidden = !valid;
+    byId('placeholder').hidden = valid;
+    if (!valid) {
+      byId('placeholder').textContent = vehicle ? 'Brak pozycji GPS' : 'Brak pojazdu do wyświetlenia';
+      return;
+    }
+    const bbox = [lon - .012, lat - .006, lon + .012, lat + .006].join(',');
+    const url = new URL('https://www.openstreetmap.org/export/embed.html');
+    url.search = new URLSearchParams({bbox, marker: [lat, lon].join(','), layer: 'mapnik'});
+    if (map.src !== url.href) map.src = url.href;
+    locationLink.href = 'https://www.openstreetmap.org/?mlat=' + lat + '&mlon=' + lon + '#map=16/' + lat + '/' + lon;
+  }
+
+  function schedule() {
+    clearTimeout(timer);
+    const ms = Number(interval.value) * 1000;
+    const bar = byId('bar');
+    bar.style.transition = 'none';
+    bar.style.width = '0%';
+    if (!ms || refresh.disabled) return;
+    bar.getBoundingClientRect();
+    bar.style.transition = 'width ' + ms + 'ms linear';
+    bar.style.width = '100%';
+    timer = setTimeout(load, ms);
+  }
+
+  async function load() {
+    refresh.disabled = true;
+    schedule();
+    byId('status').textContent = 'Pobieranie danych z ZDiZ…';
+    try {
+      const response = await fetch('./api.php', {cache: 'no-store'});
+      if (!response.ok) throw new Error();
+      const data = await response.json();
+      if (!Array.isArray(data.entity) && !(data.header && data.entity == null)) throw new Error();
+      const previous = select.value;
+      const next = new Map();
+      for (const entity of data.entity ?? []) {
+        const vehicle = entity.vehicle;
+        const id = vehicle?.vehicle?.id;
+        if (!entity.is_deleted && id != null && id !== '') next.set(String(id), vehicle);
+      }
+      vehicles = next;
+      const ids = [...vehicles.keys()].sort((a, b) => a.localeCompare(b, 'pl', {numeric: true}));
+      select.replaceChildren(...ids.map(id => new Option('Pojazd ' + id, id)));
+      if (vehicles.has(previous)) select.value = previous;
+      select.disabled = !ids.length;
+      if (!ids.length) select.add(new Option('Brak pojazdów', ''));
+      showPosition();
+      const changed = previous && !vehicles.has(previous) && ids.length;
+      byId('status').textContent = ids.length ? (changed ? 'Poprzedni pojazd zniknął z danych. ' : '') +
+        'Liczba pojazdów w zbiorze: ' + ids.length + '.' : 'ZDiZ zwrócił pustą listę pojazdów.';
+    } catch {
+      if (!vehicles.size) {
+        select.replaceChildren(new Option('Brak danych', ''));
+        showPosition();
+      }
+      byId('status').textContent = 'Nie udało się pobrać danych. ' +
+        (vehicles.size ? 'Na ekranie pozostał ostatni odczyt.' : 'Spróbuj odświeżyć ponownie.');
+    } finally {
+      refresh.disabled = false;
+      schedule();
+    }
+  }
+
+  select.addEventListener('change', showPosition);
+  interval.addEventListener('change', schedule);
+  refresh.addEventListener('click', load);
+  load();
+</script>
+</body>
+</html>
