@@ -1,16 +1,18 @@
 # Gdynia Vehicle Positions Demo
 
-Minimalna aplikacja demonstracyjna pokazująca, jak pobrać pozycje pojazdów komunikacji miejskiej z otwartego API ZDiZ w Gdyni. Po wybraniu pojazdu panel pokazuje jego ostatnią zgłoszoną pozycję na mapie OpenStreetMap, współrzędne GPS, identyfikator trasy i czas pomiaru.
+Minimalna aplikacja demonstracyjna pokazująca, jak pobrać pozycje pojazdów komunikacji miejskiej z otwartego API. Po wybraniu pojazdu panel pokazuje jego ostatnią zgłoszoną pozycję na mapie OpenStreetMap, współrzędne GPS, identyfikator trasy i czas pomiaru.
 
 ## Dlaczego jest tu `api.php`?
 
-Przeglądarka potrzebuje zgody CORS, aby odczytać przez `fetch()` dane z innej domeny. W sprawdzonej odpowiedzi API ZDiZ brakowało nagłówka `Access-Control-Allow-Origin`. Dlatego aplikacja pobiera JSON przez niewielki skrypt PHP działający na tym samym serwerze co panel.
+API odpowiada przez HTTPS, ale obecnie odpowiedzi JSON nie zawierają nagłówka CORS pozwalającego aplikacji działającej w innej domenie odczytać je bezpośrednio przez `fetch()`.
+
+Dlatego przykład korzysta z minimalnego proxy PHP:
 
 ```text
-przeglądarka -> api.php -> API ZDiZ
+przeglądarka -> api.php -> API
 ```
 
-Proxy obsługuje jeden ustalony endpoint. Przy każdym żądaniu pobiera dane z ZDiZ i przekazuje otrzymany JSON w oryginalnej postaci. Nie zapisuje danych na serwerze, a nagłówek `Cache-Control: no-store` wyłącza przechowywanie odpowiedzi w pamięci podręcznej.
+Proxy obsługuje jeden ustalony endpoint. Przy każdym żądaniu pobiera dane z API i przekazuje otrzymany JSON w oryginalnej postaci. Nie zapisuje danych na serwerze, a nagłówek `Cache-Control: no-store` wyłącza przechowywanie odpowiedzi w pamięci podręcznej.
 
 Samą mapę przeglądarka wczytuje bezpośrednio z OpenStreetMap w elemencie `<iframe>`.
 
@@ -44,12 +46,12 @@ Aby przetestować demo lokalnie, uruchom w katalogu projektu poniższe polecenie
 php -S localhost:8000
 ```
 
-## Endpoint ZDiZ używany przez przykład
+## Endpoint API używany przez przykład
 
-- Adres źródłowy ZDiZ – <https://api.zdiz.gdynia.pl/pt/gdynia-vehiclePositions>
+- Adres źródłowy – <https://api.zdiz.gdynia.pl/pt/gdynia-vehiclePositions>
 - Adres używany przez panel – `./api.php`
 
-Jedna odpowiedź zawiera pozycje wielu pojazdów. Zmiana pojazdu na liście pokazuje jego dane z ostatniego odczytu, bez dodatkowego zapytania do ZDiZ.
+Jedna odpowiedź zawiera pozycje wielu pojazdów. Zmiana pojazdu na liście pokazuje jego dane z ostatniego odczytu, bez dodatkowego zapytania do API.
 
 ## Odświeżanie
 
@@ -59,4 +61,7 @@ Po odświeżeniu panel zachowuje wybrany pojazd, dopóki jego identyfikator `veh
 
 ## GitHub Pages
 
-Repozytorium można przechowywać na GitHubie. GitHub Pages udostępnia pliki statyczne, a do wykonania `api.php` potrzebny jest serwer z obsługą PHP. Na takim serwerze można opublikować działające demo, np. w domenie portalu Otwarte Dane Gdynia.
+Repozytorium może być przechowywane na GitHubie, ale tej wersji demonstracji nie można uruchomić wyłącznie przez GitHub Pages, ponieważ GitHub Pages nie wykonuje PHP.
+
+Działające demo należy opublikować na serwerze obsługującym PHP. Przykład można wypróbować tu: 
+<https://otwartedane.gdynia.pl/programy-rozwojowe-przyklady/pozycje-pojazdow-w-gdyni/>
